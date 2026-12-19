@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Neon Pong — a fast, satisfying table-tennis duel</title>
+  <meta name="description" content="Neon Pong is a fast, satisfying table-tennis duel for one or two players. Face a smart CPU or a friend on the same device with mouse, touch, or keyboard.">
+  <meta name="theme-color" content="#05070c">
+  <meta name="color-scheme" content="dark">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Neon Pong">
+  <meta property="og:description" content="Fast hands. Sharp angles. First to eleven wins. A neon table-tennis duel for one or two players.">
+  <meta property="og:image" content="./icons/og-image.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Neon Pong">
+  <meta name="twitter:description" content="Fast hands. Sharp angles. First to eleven wins.">
+  <meta name="twitter:image" content="./icons/og-image.png">
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <div class="app" id="app">
+    <header class="topbar">
+      <a class="brand" href="./" aria-label="Neon Pong">
+        <svg class="brand-mark" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
+          <rect x="4" y="7" width="5" height="18" rx="2.5" fill="#c6ff3d"/>
+          <rect x="23" y="7" width="5" height="18" rx="2.5" fill="#45e6ff"/>
+          <circle cx="16" cy="16" r="3.4" fill="#f6ffdf"/>
+        </svg>
+        <span class="brand-name">NEON<b>PONG</b></span>
+      </a>
+      <div class="top-actions">
+        <button class="icon-btn" id="soundBtn" type="button" aria-label="Mute sound" title="Sound (M)">
+          <svg class="icon-on" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M11 5 6.5 8.5H3v7h3.5L11 19V5Z"/>
+            <path d="M15.5 8.5a5 5 0 0 1 0 7"/>
+            <path d="M18.5 6a9 9 0 0 1 0 12"/>
+          </svg>
+          <svg class="icon-off" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M11 5 6.5 8.5H3v7h3.5L11 19V5Z"/>
+            <path d="m16 9.5 5 5"/>
+            <path d="m21 9.5-5 5"/>
+          </svg>
+        </button>
+        <button class="icon-btn" id="pauseBtn" type="button" aria-label="Pause game" title="Pause (P)" disabled>
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true">
+            <rect x="6.5" y="5" width="4" height="14" rx="1.2"/>
+            <rect x="13.5" y="5" width="4" height="14" rx="1.2"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="stage" id="stage">
+      <div class="play" id="play">
+        <div class="scorebar" id="scorebar">
+          <div class="side left">
+            <span class="tag tag-l" id="tagL">YOU</span>
+            <span class="score" id="scoreL" aria-label="Left player score">0</span>
+          </div>
+          <div class="mid">
+            <span class="match-info" id="matchInfo">FIRST TO 11</span>
+          </div>
+          <div class="side right">
+            <span class="score" id="scoreR" aria-label="Right player score">0</span>
+            <span class="tag tag-r" id="tagR">CPU · NORMAL</span>
+          </div>
+        </div>
+
+        <div class="frame" id="frame">
+          <canvas id="game" width="1000" height="620" aria-label="Neon Pong playfield"></canvas>
+
+          <!-- Start menu -->
+          <section class="overlay overlay-menu" id="menuOverlay" aria-label="Start game">
+            <div class="panel menu-panel">
+              <p class="kicker">ARCADE TABLE TENNIS</p>
+              <h1 class="title">NEON PONG</h1>
+              <p class="tagline">Fast hands. Sharp angles. First to eleven wins.</p>
+
+              <div class="options">
+                <div class="option">
+                  <span class="option-label" id="modeLabel">Opponent</span>
+                  <div class="segmented" role="radiogroup" aria-labelledby="modeLabel">
+                    <button class="seg is-active" type="button" role="radio" aria-checked="true" data-mode="1p">1 Player</button>
+                    <button class="seg" type="button" role="radio" aria-checked="false" data-mode="2p">2 Players</button>
+                  </div>
+                </div>
+
+                <div class="option" id="difficultyGroup">
+                  <span class="option-label" id="diffLabel">Difficulty</span>
+                  <div class="segmented" role="radiogroup" aria-labelledby="diffLabel">
+                    <button class="seg" type="button" role="radio" aria-checked="false" data-diff="easy">Easy</button>
+                    <button class="seg is-active" type="button" role="radio" aria-checked="true" data-diff="normal">Normal</button>
+                    <button class="seg" type="button" role="radio" aria-checked="false" data-diff="hard">Hard</button>
+                  </div>
+                </div>
+
+                <div class="option">
+                  <span class="option-label" id="targetLabel">Match length</span>
+                  <div class="segmented" role="radiogroup" aria-labelledby="targetLabel">
+                    <button class="seg" type="button" role="radio" aria-checked="false" data-target="7">First to 7</button>
+                    <button class="seg is-active" type="button" role="radio" aria-checked="true" data-target="11">First to 11</button>
+                    <button class="seg" type="button" role="radio" aria-checked="false" data-target="21">First to 21</button>
+                  </div>
+                </div>
+              </div>
+
+              <button class="btn primary" id="playBtn" type="button">
+                <span>Play</span>
+                <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M5 3.5v13l11-6.5-11-6.5Z" fill="currentColor"/></svg>
+              </button>
+
+              <p class="controls-note">
+                <kbd>W</kbd><kbd>S</kbd> or <kbd>↑</kbd><kbd>↓</kbd> · mouse &amp; touch · <kbd>Space</kbd> serve · <kbd>P</kbd> pause
+              </p>
+            </div>
+          </section>
+
+          <!-- Pause -->
+          <section class="overlay overlay-center hidden" id="pauseOverlay" role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
+            <div class="panel dialog-panel">
+              <p class="kicker">TAKE A BREATH</p>
+              <h2 class="dialog-title" id="pauseTitle">Paused</h2>
+              <div class="btn-row">
+                <button class="btn primary" id="resumeBtn" type="button">Resume</button>
+                <button class="btn ghost" id="restartBtn" type="button">Restart</button>
+                <button class="btn ghost" id="quitBtn" type="button">Main menu</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Game over -->
+          <section class="overlay overlay-result hidden" id="overOverlay" role="dialog" aria-modal="true" aria-labelledby="overTitle">
+            <div class="panel dialog-panel">
+              <p class="kicker" id="overKicker">MATCH OVER</p>
+              <h2 class="dialog-title" id="overTitle">You win!</h2>
+              <p class="final-score" id="overScore">11 – 7</p>
+              <p class="stats" id="overStats">Longest rally 0 · 0 hits</p>
+              <div class="btn-row">
+                <button class="btn primary" id="againBtn" type="button">Play again</button>
+                <button class="btn ghost" id="menuBtn" type="button">Main menu</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <footer class="hints" id="hints">
+      <span id="hintMove">Move <kbd>W</kbd>/<kbd>S</kbd>, <kbd>↑</kbd>/<kbd>↓</kbd>, or mouse &amp; touch</span>
+      <span><kbd>Space</kbd> serve</span>
+      <span><kbd>P</kbd> pause</span>
+      <span><kbd>M</kbd> sound</span>
+    </footer>
+  </div>
+
+  <script type="module" src="./js/game.js"></script>
+</body>
+</html>

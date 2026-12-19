@@ -1,0 +1,16 @@
+{
+  "name": "neon-pong",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Neon Pong — a fast, satisfying table-tennis duel for the web.",
+  "scripts": {
+    "serve": "node scripts/serve.mjs",
+    "assets": "python scripts/generate_assets.py",
+    "test": "node scripts/smoke.mjs",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.2"
+  }
+}
