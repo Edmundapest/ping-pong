@@ -15,10 +15,24 @@
   <meta name="twitter:title" content="Topspin — Real Table Tennis">
   <meta name="twitter:description" content="Serve diagonally. Rally with spin. First to eleven, win by two.">
   <meta name="twitter:image" content="./icons/og-image.png">
-  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
-  <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="stylesheet" href="./css/style.css">
+  <link rel="icon" href="./favicon.svg?v=3" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=3">
+  <link rel="manifest" href="./manifest.webmanifest?v=3">
+  <link rel="stylesheet" href="./css/style.css?v=3">
+  <script>
+    /* Self-heal stale service-worker caches from previous releases (Neon Pong). */
+    (function () {
+      try {
+        if ('caches' in window) {
+          caches.keys().then(function (keys) {
+            keys.forEach(function (k) {
+              if (k !== 'topspin-v3') caches.delete(k);
+            });
+          }).catch(function () {});
+        }
+      } catch (_) {}
+    })();
+  </script>
 </head>
 <body>
   <div class="app" id="app">
@@ -177,6 +191,6 @@
     </footer>
   </div>
 
-  <script type="module" src="./js/game.js"></script>
+  <script type="module" src="./js/game.js?v=3"></script>
 </body>
 </html>

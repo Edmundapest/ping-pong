@@ -1,4 +1,4 @@
-import { createAudio } from './audio.js';
+import { createAudio } from './audio.js?v=3';
 import {
   solveShot,
   solveServe,
@@ -9,7 +9,7 @@ import {
   BALL_R,
   TABLE,
   NET,
-} from './physics.js';
+} from './physics.js?v=3';
 import {
   createMatch,
   serverFor,
@@ -21,7 +21,7 @@ import {
   awardPoint,
   other,
   isDeuce,
-} from './rules.js';
+} from './rules.js?v=3';
 
 /* ------------------------------------------------------------------ *
  *  TOPSPIN — real table tennis in the browser.
@@ -2015,7 +2015,19 @@ requestAnimationFrame((now) => {
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      // When a newer worker replaces an older one, reload once so the page
+      // is fully served by the fresh version (guarded against loops).
+      if (reloaded || !hadController) return;
+      reloaded = true;
+      location.reload();
+    });
+    navigator.serviceWorker
+      .register('./sw.js?v=3', { updateViaCache: 'none' })
+      .then((reg) => reg.update().catch(() => {}))
+      .catch(() => {});
   });
 }
 
