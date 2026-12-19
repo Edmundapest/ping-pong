@@ -3,11 +3,12 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Neon Pong — a fast, satisfying table-tennis duel for the web.",
+  "description": "Topspin — real table tennis in the browser (physics, legal serves, spin, CPU opponent).",
   "scripts": {
     "serve": "node scripts/serve.mjs",
     "assets": "python scripts/generate_assets.py",
-    "test": "node scripts/smoke.mjs",
+    "test": "node scripts/logic-test.mjs && node scripts/smoke.mjs",
+    "logic": "node scripts/logic-test.mjs",
     "smoke": "node scripts/smoke.mjs"
   },
   "devDependencies": {

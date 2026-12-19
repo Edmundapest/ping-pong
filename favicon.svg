@@ -1,15 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
-    <radialGradient id="g" cx="50%" cy="46%" r="62%">
-      <stop offset="0" stop-color="#131a26"/>
+    <radialGradient id="g" cx="42%" cy="38%" r="72%">
+      <stop offset="0" stop-color="#16251c"/>
       <stop offset="1" stop-color="#05070c"/>
     </radialGradient>
   </defs>
   <rect width="64" height="64" rx="14" fill="url(#g)"/>
-  <rect x="7" y="7" width="50" height="50" rx="10" fill="none" stroke="#ffffff" stroke-opacity=".08"/>
-  <line x1="32" y1="9" x2="32" y2="55" stroke="#ffffff" stroke-opacity=".16" stroke-width="2" stroke-dasharray="4 5"/>
-  <rect x="13" y="16" width="7" height="32" rx="3.5" fill="#c6ff3d"/>
-  <rect x="44" y="16" width="7" height="32" rx="3.5" fill="#45e6ff"/>
-  <circle cx="32" cy="32" r="5" fill="#f6ffdf"/>
-  <circle cx="30.4" cy="30.4" r="1.8" fill="#ffffff"/>
+  <rect x="4" y="4" width="56" height="56" rx="11" fill="none" stroke="#ffffff" stroke-opacity=".08"/>
+  <g transform="rotate(-26 27 25)">
+    <rect x="24" y="35" width="6" height="20" rx="3" fill="#e8f7c8"/>
+    <ellipse cx="27" cy="25" rx="14" ry="17" fill="#c6ff3d"/>
+    <ellipse cx="22" cy="19" rx="4" ry="7" fill="#ffffff" fill-opacity=".3"/>
+  </g>
+  <circle cx="46" cy="45" r="6" fill="#c6ff3d" fill-opacity=".25"/>
+  <circle cx="44" cy="44" r="5" fill="#f6ffdf"/>
+  <circle cx="42.6" cy="42.4" r="1.8" fill="#ffffff"/>
+  <circle cx="35" cy="50" r="2.2" fill="#45e6ff" fill-opacity=".5"/>
+  <circle cx="30" cy="54" r="1.4" fill="#45e6ff" fill-opacity=".3"/>
 </svg>

@@ -1,11 +1,13 @@
-/* Neon Pong service worker — offline-ready app shell. */
-const CACHE = 'neon-pong-v1';
+/* Topspin service worker — offline-ready app shell. */
+const CACHE = 'topspin-v1';
 const ASSETS = [
   './',
   './index.html',
   './css/style.css',
   './js/game.js',
   './js/audio.js',
+  './js/physics.js',
+  './js/rules.js',
   './manifest.webmanifest',
   './favicon.svg',
   './icons/icon-192.png',

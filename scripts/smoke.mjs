@@ -1,4 +1,4 @@
-/* Headless smoke test + screenshot capture for Neon Pong. */
+/* Headless end-to-end smoke test + screenshots for Topspin (table tennis). */
 import { chromium } from 'playwright-core';
 import { createServer } from './serve.mjs';
 import path from 'node:path';
@@ -30,22 +30,10 @@ function wireErrors(page, bucket) {
   page.on('requestfailed', (req) => bucket.push(`requestfailed: ${req.url()} ${req.failure()?.errorText}`));
 }
 
-const state = (page) => page.evaluate(() => window.__neonPong.state);
-const dbg = (page) => page.evaluate(() => ({
-  state: window.__neonPong.state,
-  scores: window.__neonPong.scores,
-  ball: window.__neonPong.ball,
-  paddles: window.__neonPong.paddles,
-  W: window.__neonPong.W,
-  H: window.__neonPong.H,
-  rally: window.__neonPong.rally,
-  longestRally: window.__neonPong.longestRally,
-  totalHits: window.__neonPong.totalHits,
-  config: window.__neonPong.config,
-}));
-const waitState = (page, states, timeout = 8000) => page.waitForFunction(
-  (list) => list.includes(window.__neonPong.state),
-  Array.isArray(states) ? states : [states],
+const getState = (page) => page.evaluate(() => window.__tt.state);
+const waitPhase = (page, phases, timeout = 9000) => page.waitForFunction(
+  (list) => list.includes(window.__tt.state.phase),
+  Array.isArray(phases) ? phases : [phases],
   { timeout }
 );
 
@@ -65,7 +53,7 @@ async function canvasVariance(page) {
       sum += v;
       n += 1;
     }
-    return { min, max, avg: sum / n, n };
+    return { min, max, avg: +(sum / n).toFixed(1), n };
   });
 }
 
@@ -76,11 +64,64 @@ async function boxFits(page, selector, containerSelector, tolerance = 1.5) {
     const r = el.getBoundingClientRect();
     return {
       fits: r.top >= co.top - tol && r.bottom <= co.bottom + tol && r.left >= co.left - tol && r.right <= co.right + tol,
-      el: { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height },
-      co: { top: co.top, bottom: co.bottom, left: co.left, right: co.right, width: co.width, height: co.height },
+      el: { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right) },
+      co: { top: Math.round(co.top), bottom: Math.round(co.bottom), left: Math.round(co.left), right: Math.round(co.right) },
       scroll: el.scrollHeight > el.clientHeight + 1,
     };
   }, [selector, containerSelector, tolerance]);
+}
+
+async function botRally(page, { seconds = 9, maxHits = 8, touch = false, cdp = null, shot = 'game-desktop.png' } = {}) {
+  const t0 = Date.now();
+  let best = { current: 0, longest: 0, total: 0 };
+  let screenshotted = false;
+  const fr = await page.evaluate(() => window.__tt.frameRect());
+  while (Date.now() - t0 < seconds * 1000) {
+    const s = await getState(page);
+    if (s.ui !== 'playing') break;
+    if (s.phase === 'serveWait' && s.server === 'P') {
+      if (touch && cdp) {
+        const x = fr.x + fr.w * 0.5;
+        const y = fr.y + fr.h * 0.82;
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      } else {
+        await page.keyboard.press('Space');
+      }
+      await page.waitForTimeout(120);
+      continue;
+    }
+    if (s.phase === 'rally') {
+      const cx = await page.evaluate((wx) => window.__tt.clientXForWorldX(wx), s.ball.x);
+      const cy = fr.y + fr.h * 0.78;
+      if (touch && cdp) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: cx, y: cy, id: 1 }] });
+        if (s.canReceiveP && s.inReachP && s.ball.y >= 0.05) {
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        } else {
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: cx, y: cy, id: 1 }] });
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        }
+      } else {
+        await page.mouse.move(cx, cy);
+        if (s.canReceiveP && s.inReachP && s.ball.y >= 0.05) {
+          await page.keyboard.press('Space');
+        }
+      }
+      if (s.rallies.current >= 2 && !screenshotted) {
+        await page.screenshot({ path: path.join(SHOTS, shot) });
+        screenshotted = true;
+      }
+      best = {
+        current: Math.max(best.current, s.rallies.current),
+        longest: Math.max(best.longest, s.rallies.longest),
+        total: Math.max(best.total, s.rallies.total),
+      };
+      if (best.total >= maxHits) break;
+    }
+    await page.waitForTimeout(22);
+  }
+  return { best, screenshotted };
 }
 
 /* ============================ Desktop ============================ */
@@ -92,133 +133,160 @@ console.log('\nDesktop 1440x900');
   wireErrors(page, errors);
 
   await page.goto(base, { waitUntil: 'load' });
-  await page.waitForFunction(() => window.__neonPong && window.__neonPong.state === 'menu');
-  await page.waitForTimeout(350);
+  await page.waitForFunction(() => window.__tt && window.__tt.state.ui === 'menu');
+  await page.waitForTimeout(450);
 
-  let d = await dbg(page);
-  check(d.state === 'menu', 'boots into menu');
-  check(d.W === 1000 + 0 || d.W > 800, 'logical field sized', JSON.stringify({ W: d.W, H: d.H }));
+  let s = await getState(page);
+  check(s.ui === 'menu' && s.phase === 'demo', 'boots into menu demo');
+  check('phase' in s && s.mode === '1p' && s.difficulty === 'normal' && s.targetScore === 11, 'default config');
 
   const frameBox = await page.locator('#frame').boundingBox();
-  check(frameBox.width > 900 && frameBox.height > 500, 'frame fits desktop nicely', JSON.stringify(frameBox));
+  check(frameBox.width > 900 && frameBox.height > 450, 'court frame fills desktop', JSON.stringify({ w: Math.round(frameBox.width), h: Math.round(frameBox.height) }));
 
   const fit = await boxFits(page, '.menu-panel', '#menuOverlay');
-  check(fit.fits, 'menu panel fits frame on desktop', JSON.stringify(fit));
-  check(!fit.scroll, 'menu has no scroll on desktop');
+  check(fit.fits, 'menu panel fits inside frame', JSON.stringify(fit));
+  check(!fit.scroll, 'menu has no scrollbar on desktop');
 
   const px = await canvasVariance(page);
-  check(px.max - px.min > 30, 'canvas is rendering content', JSON.stringify(px));
+  check(px.max - px.min > 30, 'canvas renders the court', JSON.stringify(px));
 
   await page.screenshot({ path: path.join(SHOTS, 'menu-desktop.png') });
 
-  // Start 1P game
+  // Start match: 1P, human serves first
   await page.click('#playBtn');
-  await waitState(page, ['play', 'serve']);
-  d = await dbg(page);
-  check(d.config.mode === '1p' && d.config.difficulty === 'normal' && d.config.targetScore === 11, 'default match config');
-  check(d.paddles.left.ai === false && d.paddles.right.ai === true, '1P: human left, CPU right');
+  await waitPhase(page, 'serveWait');
+  s = await getState(page);
+  check(s.ui === 'playing' && s.server === 'P' && s.paddles.P.isAI === false && s.paddles.C.isAI === true, '1P match starts with human serve');
+  check(s.ball.z > 1.4 && s.ball.x >= 0.21, 'serve ball placed behind end line in right half', JSON.stringify({ x: +s.ball.x.toFixed(2), z: +s.ball.z.toFixed(2) }));
   check(await page.locator('#menuOverlay').isHidden(), 'menu hidden after Play');
 
-  // Bot plays by tracking the ball with the mouse (left half of canvas)
-  const fb = await page.locator('#frame').boundingBox();
-  let shotTaken = false;
-  let bestHits = 0;
-  let last = await dbg(page);
-  const startT = Date.now();
-  while (Date.now() - startT < 7000) {
-    const cur = await dbg(page);
-    if (cur.state !== 'play' && cur.state !== 'serve' && cur.state !== 'point') break;
-    const yCss = fb.y + Math.min(0.97, Math.max(0.03, cur.ball.y / cur.H)) * fb.height;
-    await page.mouse.move(fb.x + fb.width * 0.12, yCss);
-    if (cur.totalHits > bestHits) {
-      bestHits = cur.totalHits;
-      if (!shotTaken && cur.rally >= 1) {
-        await page.screenshot({ path: path.join(SHOTS, 'game-desktop.png') });
-        shotTaken = true;
-      }
-    }
-    if (cur.totalHits >= 6) break;
-    last = cur;
-    await page.waitForTimeout(25);
+  // Serve with Space -> toss -> rally; verify the human serve is legal
+  await page.keyboard.press('Space');
+  await waitPhase(page, 'rally', 4000);
+  await page.waitForFunction(() => !window.__tt.state.isServe || window.__tt.state.scores.P + window.__tt.state.scores.C > 0, null, { timeout: 4000 });
+  s = await getState(page);
+  check(s.scores.P === 0 && s.scores.C === 0, 'first serve is legal (no fault)', JSON.stringify(s.scores));
+
+  // Human bot rally
+  const { best } = await botRally(page, { seconds: 11, maxHits: 7 });
+  s = await getState(page);
+  check(best.total >= 3, 'real rallies happen against the CPU', JSON.stringify(best));
+  check(best.longest >= 2, 'both sides return the ball', JSON.stringify(best));
+  const domL = await page.locator('#scoreL').textContent();
+  const domR = await page.locator('#scoreR').textContent();
+  check(domL === String(s.scores.P) && domR === String(s.scores.C), 'scoreboard matches match state', `${domL}-${domR} vs ${JSON.stringify(s.scores)}`);
+
+  // Screenshot fallback if bot didn't capture
+  if (!s.ball.inPlay || s.phase !== 'rally') {
+    await page.screenshot({ path: path.join(SHOTS, 'game-desktop.png') });
   }
-  d = await dbg(page);
-  check(d.totalHits >= 3, 'rallies happen with mouse control', `hits=${d.totalHits} rally=${d.rally} state=${d.state}`);
-  check(d.longestRally >= 2, 'both paddles return the ball', `longestRally=${d.longestRally}`);
 
-  const scoreTextL = await page.locator('#scoreL').textContent();
-  const scoreTextR = await page.locator('#scoreR').textContent();
-  check(scoreTextL === String(d.scores.L) && scoreTextR === String(d.scores.R), 'scoreboard matches game state', `${scoreTextL}-${scoreTextR} vs ${JSON.stringify(d.scores)}`);
-
-  // Pause / resume
+  // Pause / resume / restart / quit
   await page.keyboard.press('KeyP');
-  check((await state(page)) === 'paused', 'P pauses game');
+  check((await getState(page)).ui === 'paused', 'P pauses');
   check(await page.locator('#pauseOverlay').isVisible(), 'pause overlay visible');
   await page.keyboard.press('KeyP');
-  check(['play', 'serve', 'point'].includes(await state(page)), 'P resumes game');
-  check(await page.locator('#pauseOverlay').isHidden(), 'pause overlay hidden');
-
-  // Pause → Restart → Quit
+  check((await getState(page)).ui === 'playing', 'P resumes');
   await page.click('#pauseBtn');
-  check((await state(page)) === 'paused', 'pause button pauses');
+  check((await getState(page)).ui === 'paused', 'pause button pauses');
   await page.click('#restartBtn');
-  await waitState(page, ['serve', 'play']);
-  d = await dbg(page);
-  check(d.scores.L === 0 && d.scores.R === 0, 'restart resets the score');
+  await waitPhase(page, 'serveWait');
+  s = await getState(page);
+  check(s.scores.P === 0 && s.scores.C === 0 && s.server === 'P', 'restart resets the match');
   await page.click('#pauseBtn');
   await page.click('#quitBtn');
-  await waitState(page, 'menu');
+  await page.waitForFunction(() => window.__tt.state.ui === 'menu');
   check(await page.locator('#menuOverlay').isVisible(), 'quit returns to menu');
 
-  // 2P mode + keyboard controls
-  await page.click('.seg[data-mode="2p"]');
-  check(await page.locator('#difficultyGroup').isHidden(), 'difficulty hidden in 2P');
-  check((await page.locator('#tagR').textContent()) === 'P2', '2P scoreboard label');
-  await page.click('#playBtn');
-  await waitState(page, ['serve', 'play']);
-  await page.waitForTimeout(150);
-  const before = await dbg(page);
-  await page.keyboard.down('ArrowUp');
-  await page.waitForTimeout(220);
-  await page.keyboard.up('ArrowUp');
-  await page.keyboard.down('KeyS');
-  await page.waitForTimeout(220);
-  await page.keyboard.up('KeyS');
-  const after = await dbg(page);
-  check(before.paddles.left.ai === false && before.paddles.right.ai === false, '2P: both paddles human');
-  check(after.paddles.right.y < before.paddles.right.y - 20, 'ArrowUp moves P2 paddle up', `${before.paddles.right.y.toFixed(1)} -> ${after.paddles.right.y.toFixed(1)}`);
-  check(after.paddles.left.y > before.paddles.left.y + 20, 'S moves P1 paddle down', `${before.paddles.left.y.toFixed(1)} -> ${after.paddles.left.y.toFixed(1)}`);
-
-  // Back to menu, first-to-7, then force a win via debug hook to test the win flow
-  await page.keyboard.press('Escape');
-  await page.click('#quitBtn');
-  await waitState(page, 'menu');
-  await page.click('.seg[data-mode="1p"]');
+  // Serve rotation + win-by-2 flow (first to 7) using the debug point helper
   await page.click('.seg[data-target="7"]');
   await page.click('#playBtn');
-  await waitState(page, ['serve', 'play']);
-  for (let i = 0; i < 7; i++) {
-    await waitState(page, ['play', 'serve', 'point']);
-    const cur = await dbg(page);
-    if (!['play', 'serve'].includes(cur.state)) {
-      await waitState(page, ['play', 'serve'], 4000);
-    }
-    await page.evaluate(() => window.__neonPong.score('L'));
-    await page.waitForTimeout(60);
+  await waitPhase(page, 'serveWait');
+
+  async function forcePoint(side) {
+    await page.waitForFunction(() => ['serveWait', 'rally', 'toss'].includes(window.__tt.state.phase), null, { timeout: 5000 });
+    await page.evaluate((sd) => window.__tt.scorePoint(sd), side);
+    await page.waitForFunction(() => window.__tt.state.phase === 'point', null, { timeout: 2000 });
+    await page.evaluate(() => window.__tt.skipDelay());
+    await page.waitForFunction(() => window.__tt.state.phase !== 'point', null, { timeout: 3000 });
   }
-  await waitState(page, 'over', 6000);
-  await page.waitForTimeout(250);
-  const overVisible = await page.locator('#overOverlay').isVisible();
-  check(overVisible, 'game over overlay appears');
-  check((await page.locator('#overTitle').textContent()) === 'You win!', 'win title', await page.locator('#overTitle').textContent());
-  check((await page.locator('#overScore').textContent()) === '7 – 0', 'final score shown', await page.locator('#overScore').textContent());
-  const overFit = await boxFits(page, '#overOverlay .dialog-panel', '#frame');
-  check(overFit.fits, 'result panel fits frame', JSON.stringify(overFit.el));
+
+  s = await getState(page);
+  check(s.server === 'P', 'P serves at 0-0');
+  await forcePoint('P'); // 1-0
+  s = await getState(page);
+  check(s.scores.P === 1 && s.server === 'P', 'same server for second point (1-0)');
+  await forcePoint('P'); // 2-0
+  s = await getState(page);
+  check(s.scores.P === 2 && s.server === 'C', 'server switches after two points (2-0)', `server=${s.server}`);
+  check(s.phase === 'serveWait', 'CPU now has the serve');
+  // Let the CPU actually serve and complete a legal serve
+  await page.waitForFunction(() => window.__tt.state.phase === 'rally', null, { timeout: 5000 });
+  await page.waitForFunction(() => !window.__tt.state.isServe || window.__tt.state.scores.P + window.__tt.state.scores.C > 2, null, { timeout: 4000 });
+  s = await getState(page);
+  check(s.scores.P === 2 && s.scores.C === 0, 'CPU serve is legal');
+  await forcePoint('C'); // 2-1
+  s = await getState(page);
+  check(s.scores.C === 1 && s.server === 'C', 'CPU keeps serve for point two');
+  await page.keyboard.press('KeyP');
+  await page.click('#quitBtn');
+  await page.waitForFunction(() => window.__tt.state.ui === 'menu');
+
+  // Fresh match to 7, first to 7 win by 2
+  await page.click('#playBtn');
+  await waitPhase(page, 'serveWait');
+  for (let i = 0; i < 7; i++) await forcePoint('P');
+  await page.waitForFunction(() => window.__tt.state.ui === 'over', null, { timeout: 5000 });
+  await page.waitForTimeout(200);
+  s = await getState(page);
+  check(s.scores.P === 7 && s.scores.C === 0 && s.winner === 'P', 'first to 7 ends the match', JSON.stringify(s.scores));
+  check(await page.locator('#overOverlay').isVisible(), 'game-over overlay visible');
+  check((await page.locator('#overTitle').textContent()) === 'You win!', 'win title');
+  check((await page.locator('#overScore').textContent()) === '7 – 0', 'final score displayed');
+  const ofit = await boxFits(page, '#overOverlay .dialog-panel', '#frame');
+  check(ofit.fits, 'result panel fits frame', JSON.stringify(ofit.el));
   await page.screenshot({ path: path.join(SHOTS, 'win-desktop.png') });
 
   await page.click('#againBtn');
-  await waitState(page, ['serve', 'play']);
-  d = await dbg(page);
-  check(d.scores.L === 0 && d.scores.R === 0 && d.config.targetScore === 7, 'play again resets with same settings');
+  await waitPhase(page, 'serveWait');
+  s = await getState(page);
+  check(s.scores.P === 0 && s.scores.C === 0 && s.targetScore === 7, 'Play again resets with same settings');
+  await page.keyboard.press('KeyP');
+  await page.click('#quitBtn');
+  await page.waitForFunction(() => window.__tt.state.ui === 'menu');
+
+  // 2P mode
+  await page.click('.seg[data-mode="2p"]');
+  check(await page.locator('#difficultyGroup').isHidden(), 'difficulty hidden in 2P');
+  check((await page.locator('#tagR').textContent()) === 'P2', '2P label shown');
+  await page.click('#playBtn');
+  await waitPhase(page, 'serveWait');
+  s = await getState(page);
+  check(s.paddles.P.isAI === false && s.paddles.C.isAI === false, '2P: both paddles human');
+  // Serve with the correct player's key
+  if (s.server === 'P') await page.keyboard.press('KeyF');
+  else await page.keyboard.press('Enter');
+  await waitPhase(page, 'rally', 4000);
+  await page.waitForTimeout(60);
+  const before = await getState(page);
+  await page.keyboard.down('ArrowRight');
+  await page.waitForTimeout(220);
+  await page.keyboard.up('ArrowRight');
+  await page.keyboard.down('KeyD');
+  await page.waitForTimeout(220);
+  await page.keyboard.up('KeyD');
+  const after = await getState(page);
+  check(after.paddles.C.x > before.paddles.C.x + 0.15, 'ArrowRight moves P2 paddle', `${before.paddles.C.x.toFixed(2)} -> ${after.paddles.C.x.toFixed(2)}`);
+  check(after.paddles.P.x > before.paddles.P.x + 0.15, 'D moves P1 paddle', `${before.paddles.P.x.toFixed(2)} -> ${after.paddles.P.x.toFixed(2)}`);
+  await page.keyboard.press('KeyP');
+  await page.click('#quitBtn');
+  await page.waitForFunction(() => window.__tt.state.ui === 'menu');
+  await page.click('.seg[data-mode="1p"]');
+
+  // Topspin lock button
+  await page.click('#spinBtn');
+  check(await page.locator('#spinBtn').evaluate((el) => el.classList.contains('is-active')), 'TOPSPIN button arms loop');
+  await page.click('#spinBtn');
 
   check(errors.length === 0, 'no console/page errors on desktop', errors.join(' | '));
   await context.close();
@@ -237,13 +305,14 @@ console.log('\nMobile portrait 390x844');
   const page = await context.newPage();
   const errors = [];
   wireErrors(page, errors);
+  const cdp = await context.newCDPSession(page);
 
   await page.goto(base, { waitUntil: 'load' });
-  await page.waitForFunction(() => window.__neonPong && window.__neonPong.state === 'menu');
-  await page.waitForTimeout(300);
+  await page.waitForFunction(() => window.__tt && window.__tt.state.ui === 'menu');
+  await page.waitForTimeout(400);
 
-  let d = await dbg(page);
-  check(d.W < d.H, 'portrait field is tall', JSON.stringify({ W: d.W, H: d.H }));
+  let s = await getState(page);
+  check(s.W === 1200 && s.H > 1200, 'portrait logical canvas is tall', JSON.stringify({ W: s.W, H: s.H }));
 
   const overflow = await page.evaluate(() => ({
     docW: document.documentElement.scrollWidth,
@@ -254,7 +323,7 @@ console.log('\nMobile portrait 390x844');
   check(overflow.docW <= overflow.winW + 1, 'no horizontal overflow', JSON.stringify(overflow));
 
   const fbox = await page.locator('#frame').boundingBox();
-  check(fbox.y >= 0 && fbox.y + fbox.height <= 844, 'frame inside viewport vertically', JSON.stringify(fbox));
+  check(fbox.y >= 0 && fbox.y + fbox.height <= 844, 'frame inside viewport', JSON.stringify({ y: Math.round(fbox.y), h: Math.round(fbox.height) }));
   const fit = await boxFits(page, '.menu-panel', '#menuOverlay');
   check(fit.fits, 'menu panel fits portrait frame', JSON.stringify(fit));
   check(!fit.scroll, 'menu has no scroll on portrait');
@@ -262,30 +331,32 @@ console.log('\nMobile portrait 390x844');
   await page.screenshot({ path: path.join(SHOTS, 'menu-mobile.png') });
 
   await page.tap('#playBtn');
-  await waitState(page, ['serve', 'play']);
+  await waitPhase(page, 'serveWait');
   await page.waitForTimeout(120);
 
-  // Touch drag on left half moves P1 paddle upward
-  const fb = await page.locator('#frame').boundingBox();
-  const before = await dbg(page);
-  const tx = fb.x + fb.width * 0.2;
-  const tyStart = fb.y + fb.height * 0.72;
-  const tyEnd = fb.y + fb.height * 0.2;
-  const cdp = await context.newCDPSession(page);
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: tx, y: tyStart, id: 1 }] });
-  for (let i = 1; i <= 6; i++) {
-    const y = tyStart + ((tyEnd - tyStart) * i) / 6;
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: tx, y, id: 1 }] });
-    await page.waitForTimeout(25);
-  }
-  const mid = await dbg(page);
+  // Tap to serve (touch)
+  const fr = await page.evaluate(() => window.__tt.frameRect());
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: fr.x + fr.w * 0.5, y: fr.y + fr.h * 0.8, id: 1 }] });
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  check(mid.paddles.left.y < before.paddles.left.y - 40, 'touch drag moves P1 paddle up', `${before.paddles.left.y.toFixed(1)} -> ${mid.paddles.left.y.toFixed(1)}`);
+  await waitPhase(page, 'rally', 4000);
 
-  await page.waitForTimeout(700);
+  // Drag paddle right during rally
+  const before = await getState(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: fr.x + fr.w * 0.3, y: fr.y + fr.h * 0.75, id: 2 }] });
+  for (let i = 1; i <= 5; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: fr.x + fr.w * (0.3 + 0.08 * i), y: fr.y + fr.h * 0.75, id: 2 }] });
+    await page.waitForTimeout(20);
+  }
+  const mid = await getState(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  check(mid.paddles.P.x > before.paddles.P.x + 0.1, 'touch drag moves paddle right', `${before.paddles.P.x.toFixed(2)} -> ${mid.paddles.P.x.toFixed(2)}`);
+
+  const { best } = await botRally(page, { seconds: 10, maxHits: 4, touch: true, cdp, shot: 'game-mobile.png' });
+  check(best.total >= 1, 'touch rallies work', JSON.stringify(best));
+
+  await page.waitForTimeout(200);
   await page.screenshot({ path: path.join(SHOTS, 'game-mobile.png') });
 
-  // Scorebar should not cause horizontal overflow
   const barOverflow = await page.evaluate(() => {
     const bar = document.getElementById('scorebar');
     return { sw: bar.scrollWidth, cw: bar.clientWidth };
@@ -310,18 +381,21 @@ console.log('\nMobile landscape 844x390');
   wireErrors(page, errors);
 
   await page.goto(base, { waitUntil: 'load' });
-  await page.waitForFunction(() => window.__neonPong && window.__neonPong.state === 'menu');
-  await page.waitForTimeout(300);
+  await page.waitForFunction(() => window.__tt && window.__tt.state.ui === 'menu');
+  await page.waitForTimeout(350);
+
   const fbox = await page.locator('#frame').boundingBox();
-  check(fbox.y + fbox.height <= 390, 'landscape frame fits vertically', JSON.stringify(fbox));
+  check(fbox.y + fbox.height <= 390, 'landscape frame fits vertically', JSON.stringify({ y: Math.round(fbox.y), h: Math.round(fbox.height) }));
   const fit = await boxFits(page, '.menu-panel', '#menuOverlay');
-  check(fit.fits, 'landscape menu fits frame', JSON.stringify(fit) + ` scroll=${fit.scroll}`);
+  check(fit.fits, 'landscape menu fits frame', JSON.stringify(fit));
   const px = await canvasVariance(page);
   check(px.max - px.min > 20, 'landscape canvas draws', JSON.stringify(px));
   await page.screenshot({ path: path.join(SHOTS, 'menu-landscape.png') });
 
   await page.locator('#playBtn').click();
-  await waitState(page, ['serve', 'play']);
+  await waitPhase(page, 'serveWait');
+  await page.locator('#frame').tap({ position: { x: 300, y: 200 } });
+  await waitPhase(page, 'rally', 4000);
   check(errors.length === 0, 'no console/page errors on landscape', errors.join(' | '));
   await context.close();
 }
@@ -329,5 +403,5 @@ console.log('\nMobile landscape 844x390');
 await browser.close();
 server.close();
 
-console.log(`\n${failures === 0 ? 'ALL CHECKS PASSED' : `${failures} CHECK(S) FAILED`}`);
+console.log(`\n${failures === 0 ? 'ALL SMOKE CHECKS PASSED' : `${failures} CHECK(S) FAILED`}`);
 process.exit(failures === 0 ? 0 : 1);

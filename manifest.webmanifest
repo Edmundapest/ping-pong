@@ -1,7 +1,7 @@
 {
-  "name": "Neon Pong",
-  "short_name": "Neon Pong",
-  "description": "A fast, satisfying table-tennis duel for one or two players.",
+  "name": "Topspin — Real Table Tennis",
+  "short_name": "Topspin",
+  "description": "Real table tennis in your browser: legal diagonal serves, net cords, topspin loops, smashes, deuce and win-by-two.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
